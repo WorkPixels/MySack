@@ -131,44 +131,45 @@ local function PlaceOrSwapBag(f, bagID)
     local s = bagInvSlot(bagID)
     if not s then return end
 
-    -- In Classic WoW, a bag cannot be replaced if it still contains items.
-    local numSlots = C.NumSlots(bagID)
-    local isEmpty = true
-    if numSlots and numSlots > 0 then
-        for slot = 1, numSlots do
-            if C.ItemInfo(bagID, slot) then
-                isEmpty = false
-                break
-            end
+    local ctype, itemID, itemLink = GetCursorInfo and GetCursorInfo()
+    local isBagCursor = false
+    if ctype == "item" and (itemID or itemLink) then
+        local equipLoc, classID
+        if _G.C_Item and _G.C_Item.GetItemInfoInstant then
+            local _, _, _, eq, _, cID = _G.C_Item.GetItemInfoInstant(itemLink or itemID)
+            equipLoc, classID = eq, cID
+        elseif _G.GetItemInfoInstant then
+            local _, _, _, eq, _, cID = _G.GetItemInfoInstant(itemLink or itemID)
+            equipLoc, classID = eq, cID
         end
+        if not classID and not equipLoc then
+            local _, _, _, _, _, _, _, _, eq, _, _, cID = GetItemInfo(itemLink or itemID)
+            equipLoc, classID = eq, cID
+        end
+        isBagCursor = (classID == 1 or classID == 11 or equipLoc == "INVTYPE_BAG" or equipLoc == "INVTYPE_QUIVER")
     end
 
-    if not isEmpty then
-        local msg = string.format("Bag %d is not empty! In Classic WoW, you must empty a bag before replacing it.", bagID)
-        if _G.UIErrorsFrame and _G.UIErrorsFrame.AddMessage then
-            _G.UIErrorsFrame:AddMessage(msg, 1.0, 0.2, 0.2, 1.0)
-        end
-        print("|cff66ccffMySack|r: " .. msg .. " Items have been highlighted for you.")
-        if f.highlightedBag ~= bagID then
-            MySack:ToggleBagHighlight(f, bagID)
-        end
-        return
-    end
+    f.lastBagDropTime = GetTime()
 
-    if _G.PutItemInBag then
-        PutItemInBag(s)
-    end
-    local hasCursor = (CursorHasItem and CursorHasItem()) or (GetCursorInfo and GetCursorInfo() == "item")
-    if hasCursor then
-        if _G.PickupBagFromSlot then
-            PickupBagFromSlot(s)
-        end
-    end
-    hasCursor = (CursorHasItem and CursorHasItem()) or (GetCursorInfo and GetCursorInfo() == "item")
-    if hasCursor then
+    if isBagCursor then
+        -- Equip/swap the bag directly into slot s; PutItemInBag(s) would deposit it inside the bag.
         if _G.PickupInventoryItem then
             PickupInventoryItem(s)
+        elseif _G.PickupBagFromSlot then
+            PickupBagFromSlot(s)
         end
+    else
+        if _G.PutItemInBag then
+            PutItemInBag(s)
+        end
+    end
+
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0.1, function()
+            if f and f:IsShown() then
+                MySack:Render(f)
+            end
+        end)
     end
 end
 
@@ -191,23 +192,27 @@ local function BuildBagBar(f, bags)
         b:SetSize(22, 22)
         b:SetPoint("BOTTOMLEFT", x, 13)
         b.bagID = bagID
-        b.icon = b:CreateTexture(nil, "BACKGROUND")
-        b.icon:SetPoint("TOPLEFT", 1, -1); b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-        b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        local border = b:CreateTexture(nil, "OVERLAY")
-        border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
-        border:SetPoint("TOPLEFT", -4, 4); border:SetPoint("BOTTOMRIGHT", 4, -4)
-        b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-        local sel = b:CreateTexture(nil, "OVERLAY")
-        sel:SetTexture("Interface\\Buttons\\CheckButtonHilight")
-        sel:SetBlendMode("ADD")
-        sel:SetVertexColor(1, 0.85, 0.1, 1)
-        sel:SetPoint("TOPLEFT", -2, 2)
-        sel:SetPoint("BOTTOMRIGHT", 2, -2)
-        sel:Hide()
-        b.selectedGlow = sel
-        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        b:RegisterForDrag("LeftButton")
+        if not b.msBuilt then
+            b.msBuilt = true
+            b.icon = b:CreateTexture(nil, "BACKGROUND")
+            b.icon:SetPoint("TOPLEFT", 1, -1); b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+            b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            local border = b:CreateTexture(nil, "OVERLAY")
+            border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+            border:SetPoint("TOPLEFT", -4, 4); border:SetPoint("BOTTOMRIGHT", 4, -4)
+            b.border = border
+            b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+            local sel = b:CreateTexture(nil, "OVERLAY")
+            sel:SetTexture("Interface\\Buttons\\CheckButtonHilight")
+            sel:SetBlendMode("ADD")
+            sel:SetVertexColor(1, 0.85, 0.1, 1)
+            sel:SetPoint("TOPLEFT", -2, 2)
+            sel:SetPoint("BOTTOMRIGHT", 2, -2)
+            sel:Hide()
+            b.selectedGlow = sel
+            b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            b:RegisterForDrag("LeftButton")
+        end
         b:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             local slot = bagInvSlot(self.bagID)
@@ -320,13 +325,16 @@ local function BuildBagBar(f, bags)
                 if button == "LeftButton" then
                     local hasCursorItem = (CursorHasItem and CursorHasItem()) or (GetCursorInfo and GetCursorInfo() == "item")
                     if hasCursorItem then
+                        self.lastDropTime = GetTime()
                         PlaceOrSwapBag(f, self.bagID)
-                    else
+                    elseif (not self.lastDropTime or (GetTime() - self.lastDropTime) > 0.25)
+                        and (not f.lastBagDropTime or (GetTime() - f.lastBagDropTime) > 0.25) then
                         MySack:ToggleBagHighlight(f, self.bagID)
                     end
                 end
             end)
             b:SetScript("OnReceiveDrag", function(self)
+                self.lastDropTime = GetTime()
                 PlaceOrSwapBag(f, self.bagID)
             end)
         else
@@ -390,8 +398,10 @@ local function BuildBagBar(f, bags)
                 else
                     local hasCursorItem = (CursorHasItem and CursorHasItem()) or (GetCursorInfo and GetCursorInfo() == "item")
                     if hasCursorItem then
+                        self.lastDropTime = GetTime()
                         PlaceOrSwapBag(f, self.bagID)
-                    else
+                    elseif (not self.lastDropTime or (GetTime() - self.lastDropTime) > 0.25)
+                        and (not f.lastBagDropTime or (GetTime() - f.lastBagDropTime) > 0.25) then
                         MySack:ToggleBagHighlight(f, self.bagID)
                     end
                 end
@@ -436,6 +446,7 @@ local function BuildBagBar(f, bags)
                 local isBankFrame = (f:GetName() == "MySackBankFrame")
                 local isLocked = isBankFrame and isBankBagLocked(self.bagID)
                 if isLocked then return end
+                self.lastDropTime = GetTime()
                 PlaceOrSwapBag(f, self.bagID)
             end)
         end
@@ -1588,8 +1599,13 @@ local function UpdateButton(f, btn, bag, slot, cachedData)
         btn:SetAlpha(1)
 
         local set = S()
+        local iLevel, equipSlot, classID
+        if data.link then
+            local _, _, _, iL, _, _, _, _, eqLoc, _, _, cID = GetItemInfo(data.link)
+            iLevel, equipSlot, classID = iL, eqLoc, cID
+        end
+
         if (set.showItemLevel ~= false) and data.link then
-            local _, _, quality, iLevel, _, _, _, _, equipSlot = GetItemInfo(data.link)
             local lvl = iLevel
             if GetDetailedItemLevelInfo then local d = GetDetailedItemLevelInfo(data.link); if d and d > 0 then lvl = d end end
             if equipSlot and equipSlot ~= "" and equipSlot ~= "INVTYPE_BAG" and lvl and lvl > 1 then
@@ -1602,12 +1618,10 @@ local function UpdateButton(f, btn, bag, slot, cachedData)
 
         if (set.questBorder ~= false) and data.link then
             local isQuest = C.ItemQuestInfo(bag, slot)
-            local _, _, _, _, _, _, _, _, _, _, _, classID = GetItemInfo(data.link)
             if isQuest or classID == 12 then btn.msQuest:Show() else btn.msQuest:Hide() end
         elseif btn.msQuest then btn.msQuest:Hide() end
 
         if data.link then
-            local _, _, _, _, _, _, _, _, _, _, _, classID = GetItemInfo(data.link)
             if classID == 9 then btn.msRecipe:Show() else btn.msRecipe:Hide() end
         elseif btn.msRecipe then btn.msRecipe:Hide() end
 
@@ -1631,7 +1645,15 @@ local function UpdateButton(f, btn, bag, slot, cachedData)
     if _G[nm.."BattlepayItemTexture"] then _G[nm.."BattlepayItemTexture"]:Hide() end
 
     -- Quality-colored border (our own; opacity + thickness configurable).
-    if btn.msBg then btn.msBg:Show() end
+    local isReagentSlot = C.IsReagentBag and C.IsReagentBag(bag)
+    if btn.msBg then
+        if isReagentSlot then
+            btn.msBg:SetColorTexture(0.05, 0.26, 0.20, 0.65)
+        else
+            btn.msBg:SetColorTexture(0, 0, 0, 0.5)
+        end
+        btn.msBg:Show()
+    end
     if btn.msEdges then
         local r, g, b = 0.5, 0.5, 0.5
         if data then
@@ -1641,6 +1663,8 @@ local function UpdateButton(f, btn, bag, slot, cachedData)
             else
                 r, g, b = 0.85, 0.85, 0.85
             end
+        elseif isReagentSlot then
+            r, g, b = 0.20, 0.78, 0.55
         end
         local set = S()
         local a = set.borderOpacity or 1
@@ -1701,6 +1725,48 @@ end
 -- ===========================================================================
 -- Layout: collect items, group by category, place buttons.
 -- ===========================================================================
+local function UpdateFreeText(f)
+    local total, freeTotal, totalAll = 0, 0, 0
+    local isBankFrame = (f == NS.bank)
+    local offlineBank = isBankFrame and not NS.bankOpen
+    local isReagent = C.IsReagentBag
+    if offlineBank then
+        local DB = _G.MySackDB
+        local key = NS.GetCharKey and NS.GetCharKey() or (UnitName("player") or "Unknown")
+        local snap = (DB and DB.itemData and DB.itemData[key] and DB.itemData[key].bankSnapshot) or {}
+        local numSnap = (DB and DB.itemData and DB.itemData[key] and DB.itemData[key].bankNumSlots) or {}
+        local unlockedSnap = (DB and DB.bankUnlocked and DB.bankUnlocked[key]) or {}
+        for _, bag in ipairs(f.bagList) do
+            local n = numSnap[bag] or C.NumSlots(bag) or 0
+            totalAll = totalAll + n
+            if not isSpecialtyBag(bag) and not (isReagent and isReagent(bag)) then
+                total = total + n
+                local unlocked = unlockedSnap[bag] or (bag == -1 and 4) or n
+                local occ = 0
+                if snap[bag] then for _ in pairs(snap[bag]) do occ = occ + 1 end end
+                freeTotal = freeTotal + math.max(0, unlocked - occ)
+            end
+        end
+        f.freeText:SetText(string.format("|cffffd100%d|r free / %d slots (cached)", freeTotal, total))
+    else
+        for _, bag in ipairs(f.bagList) do
+            local n = C.NumSlots(bag) or 0
+            totalAll = totalAll + n
+            if not isSpecialtyBag(bag) and not (isReagent and isReagent(bag)) then
+                total = total + n
+                local unlocked = isBankFrame and GetUnlockedSlotsForBag(f, bag) or n
+                for slot = 1, n do
+                    if slot <= unlocked and not C.ItemInfo(bag, slot) then
+                        freeTotal = freeTotal + 1
+                    end
+                end
+            end
+        end
+        f.freeText:SetText(string.format("|cffffd100%d|r free / %d slots", freeTotal, total))
+    end
+    return totalAll
+end
+
 function MySack:Render(f)
     if not f or not f:IsShown() then return end
     bagUnlockedSlotsCache = {}
@@ -1796,7 +1862,7 @@ function MySack:Render(f)
             end
             local h = set.hiddenCategories or {}
             if h[cat] then cat = "MISC" end
-            if cat == "EMPTY" and not isLocked then
+            if cat == "EMPTY" and not isLocked and not (C.IsReagentBag and C.IsReagentBag(bag)) then
                 emptyCount = emptyCount + 1
             end
             add(cat, { bag = bag, slot = slot, data = data, isSlotLocked = isLocked })
@@ -1805,7 +1871,7 @@ function MySack:Render(f)
 
     -- 2. Sort items within each category:
     --    - Normal items: quality desc then link/name
-    --    - EMPTY: all usable free slots first (by bag/slot), all locked slots gathered at the bottom!
+    --    - EMPTY: usable general free slots first, then reagent bag empty slots, then locked slots at the bottom
     for catKey, list in pairs(groups) do
         if catKey == "EMPTY" then
             table.sort(list, function(a, b)
@@ -1813,6 +1879,11 @@ function MySack:Render(f)
                 local bLocked = b.isSlotLocked and true or false
                 if aLocked ~= bLocked then
                     return not aLocked
+                end
+                local aReagent = (C.IsReagentBag and C.IsReagentBag(a.bag)) and true or false
+                local bReagent = (C.IsReagentBag and C.IsReagentBag(b.bag)) and true or false
+                if aReagent ~= bReagent then
+                    return not aReagent
                 end
                 if a.bag ~= b.bag then
                     return a.bag < b.bag
@@ -1859,7 +1930,7 @@ function MySack:Render(f)
             hdrIndex = hdrIndex + 1
             local h = GetOrCreateHeader(f, hdrIndex)
             h.catKey = cat
-            local displayN = (cat == "EMPTY" and isBankFrame and emptyCount) or n
+            local displayN = (cat == "EMPTY" and emptyCount) or n
             h.text:SetText((Cat.GetName(cat, set) or cat) .. "  |cff808080(" .. displayN .. ")|r")
             local blockCols
             if compact then
@@ -1927,47 +1998,22 @@ function MySack:Render(f)
     NS.UpdateContainerBackdrop(f)
 
     -- 5. Free-slot text
-    local total, freeTotal = 0, 0
-    local isBankFrame = (f == NS.bank)
-    local offlineBank = isBankFrame and not NS.bankOpen
-    if offlineBank then
-        local DB = _G.MySackDB
-        local key = NS.GetCharKey and NS.GetCharKey() or (UnitName("player") or "Unknown")
-        local snap = (DB and DB.itemData and DB.itemData[key] and DB.itemData[key].bankSnapshot) or {}
-        local numSnap = (DB and DB.itemData and DB.itemData[key] and DB.itemData[key].bankNumSlots) or {}
-        local unlockedSnap = (DB and DB.bankUnlocked and DB.bankUnlocked[key]) or {}
-        for _, bag in ipairs(f.bagList) do
-            if not isSpecialtyBag(bag) then
-                local n = numSnap[bag] or C.NumSlots(bag) or 0
-                total = total + n
-                local unlocked = unlockedSnap[bag] or (bag == -1 and 4) or n
-                local occ = 0
-                if snap[bag] then for _ in pairs(snap[bag]) do occ = occ + 1 end end
-                local freeInBag = math.max(0, unlocked - occ)
-                freeTotal = freeTotal + freeInBag
-            end
-        end
-        f.freeText:SetText(string.format("|cffffd100%d|r free / %d slots (cached)", freeTotal, total))
-    else
-        for _, bag in ipairs(f.bagList) do
-            if not isSpecialtyBag(bag) then
-                local n = C.NumSlots(bag)
-                total = total + n
-                local unlocked = isBankFrame and GetUnlockedSlotsForBag(f, bag) or n
-                for slot = 1, n do
-                    if slot <= unlocked and not C.ItemInfo(bag, slot) then
-                        freeTotal = freeTotal + 1
-                    end
-                end
-            end
-        end
-        f.freeText:SetText(string.format("|cffffd100%d|r free / %d slots", freeTotal, total))
-    end
+    f.lastTotalSlots = UpdateFreeText(f)
     UpdateBagBar(f)
 
     if f.money and MoneyFrame_Update then MoneyFrame_Update(f.money:GetName(), GetMoney()) end
 
     self:ApplySearch(f)
+end
+
+function MySack:UpdateCooldowns(f)
+    if not f or not f:IsShown() or not f.buttons then return end
+    for _, btn in ipairs(f.buttons) do
+        if btn:IsShown() and btn.hasItem and btn.Cooldown and btn.mysackBag and btn.mysackSlot then
+            local start, duration, enable = C.ItemCooldown(btn.mysackBag, btn.mysackSlot)
+            CooldownFrame_Set(btn.Cooldown, start, duration, enable)
+        end
+    end
 end
 
 function MySack:UpdateContents(f)
@@ -1979,6 +2025,12 @@ function MySack:UpdateContents(f)
     local viewingAlt = f.viewingAltKey and (f.viewingAltKey ~= myKey)
     f.isCachedView = (viewingAlt or offlineBank) and true or false
 
+    local total = UpdateFreeText(f)
+    if f.lastTotalSlots ~= nil and total ~= f.lastTotalSlots then
+        self:Render(f)
+        return
+    end
+
     if f.buttons then
         for _, btn in ipairs(f.buttons) do
             if btn:IsShown() and btn.mysackBag and btn.mysackSlot then
@@ -1988,39 +2040,6 @@ function MySack:UpdateContents(f)
         end
     end
 
-    local total, freeTotal = 0, 0
-    if offlineBank then
-        local DB = _G.MySackDB
-        local key = NS.GetCharKey and NS.GetCharKey() or (UnitName("player") or "Unknown")
-        local snap = (DB and DB.itemData and DB.itemData[key] and DB.itemData[key].bankSnapshot) or {}
-        local numSnap = (DB and DB.itemData and DB.itemData[key] and DB.itemData[key].bankNumSlots) or {}
-        local unlockedSnap = (DB and DB.bankUnlocked and DB.bankUnlocked[key]) or {}
-        for _, bag in ipairs(f.bagList) do
-            if not isSpecialtyBag(bag) then
-                local n = numSnap[bag] or C.NumSlots(bag) or 0
-                total = total + n
-                local unlocked = unlockedSnap[bag] or (bag == -1 and 4) or n
-                local occ = 0
-                if snap[bag] then for _ in pairs(snap[bag]) do occ = occ + 1 end end
-                local freeInBag = math.max(0, unlocked - occ)
-                freeTotal = freeTotal + freeInBag
-            end
-        end
-        f.freeText:SetText(string.format("|cffffd100%d|r free / %d slots (cached)", freeTotal, total))
-    else
-        local isBankFrame = (f == NS.bank)
-        for _, bag in ipairs(f.bagList) do
-            if not isSpecialtyBag(bag) then
-                local n = C.NumSlots(bag) or 0
-                total = total + n
-                local unlocked = isBankFrame and GetUnlockedSlotsForBag(f, bag) or n
-                for slot = 1, n do
-                    if slot <= unlocked and not C.ItemInfo(bag, slot) then freeTotal = freeTotal + 1 end
-                end
-            end
-        end
-        f.freeText:SetText(string.format("|cffffd100%d|r free / %d slots", freeTotal, total))
-    end
     UpdateBagBar(f)
 
     if f.money and MoneyFrame_Update then MoneyFrame_Update(f.money:GetName(), GetMoney()) end
@@ -2265,6 +2284,25 @@ MySack:RegisterEvent("PLAYER_REGEN_ENABLED")
 MySack:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
 MySack:RegisterEvent("PLAYER_REGEN_DISABLED")
 
+local function scheduleContentUpdate(f)
+    if not f or not f:IsShown() then return end
+    f.needsResort = true
+    if f.pendingUpdate then return end
+    f.pendingUpdate = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, function()
+            if not f then return end
+            f.pendingUpdate = false
+            if f:IsShown() then
+                MySack:UpdateContents(f)
+            end
+        end)
+    else
+        f.pendingUpdate = false
+        MySack:UpdateContents(f)
+    end
+end
+
 MySack:SetScript("OnEvent", function(self, event, ...)
     if event == "PLAYER_LOGIN" then
         if C.RefreshBags then C.RefreshBags() end
@@ -2306,8 +2344,8 @@ MySack:SetScript("OnEvent", function(self, event, ...)
             ApplyPoint(NS.bank, S().bankPoint)
         end
     elseif event == "BAG_UPDATE_COOLDOWN" then
-        if self:IsOpen() then self:UpdateContents(NS.main) end
-        if NS.bank and NS.bank:IsShown() then self:UpdateContents(NS.bank) end
+        if self:IsOpen() then self:UpdateCooldowns(NS.main) end
+        if NS.bank and NS.bank:IsShown() then self:UpdateCooldowns(NS.bank) end
     elseif event == "PLAYER_MONEY" then
         if NS.main and NS.main.money and self:IsOpen() then MoneyFrame_Update(NS.main.money:GetName(), GetMoney()) end
     elseif event == "PLAYER_REGEN_ENABLED" then
@@ -2319,15 +2357,13 @@ MySack:SetScript("OnEvent", function(self, event, ...)
     elseif event == "PLAYERBANKSLOTS_CHANGED" then
         if NS.bank and NS.bank:IsShown() then self:UpdateContents(NS.bank) end
     else
-        -- BAG_UPDATE / ITEM_LOCK_CHANGED / delayed -> update visible button contents in-place
+        -- BAG_UPDATE / ITEM_LOCK_CHANGED / delayed -> coalesce visible button updates in-place
         -- (Layout re-sorting into categories only happens AFTER the bag is closed and reopened)
         if self:IsOpen() then
-            self:UpdateContents(NS.main)
-            NS.main.needsResort = true
+            scheduleContentUpdate(NS.main)
         end
         if NS.bank and NS.bank:IsShown() then
-            self:UpdateContents(NS.bank)
-            NS.bank.needsResort = true
+            scheduleContentUpdate(NS.bank)
         end
 
         if sorting then

@@ -830,7 +830,7 @@ local function GetMainBackpackFreeSlots()
     local freeTotal = 0
     local bags = (C and C.BACKPACK_BAGS) or { 0, 1, 2, 3, 4 }
     for _, bag in ipairs(bags) do
-        if not (C.isSpecialtyBag and C.isSpecialtyBag(bag)) then
+        if not ((C.isSpecialtyBag and C.isSpecialtyBag(bag)) or (C.IsReagentBag and C.IsReagentBag(bag))) then
             local freeSlots, bagFamily = C.NumFreeSlots(bag)
             if freeSlots and (not bagFamily or bagFamily == 0) then
                 freeTotal = freeTotal + freeSlots
@@ -1004,19 +1004,25 @@ f:SetScript("OnEvent", function(_, event, arg1)
         if C_Timer and C_Timer.After then
             C_Timer.After(0.2, UpdateBackpackButtonFreeSlots)
         end
-    elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYER_MONEY" then
+    elseif event == "PLAYER_MONEY" then
+        local DB = _G.MySackDB
+        if DB then
+            DB.itemData = DB.itemData or {}
+            local key = NS.GetCharKey and NS.GetCharKey() or (UnitName("player") or "Unknown")
+            DB.itemData[key] = DB.itemData[key] or {}
+            DB.itemData[key].money = GetMoney()
+        end
+    elseif event == "BAG_UPDATE_DELAYED" then
         pcall(NS.ScanNew)
         pcall(autoDropIfFull)
         pcall(updateItemCounts)
         pcall(autoOpenClams)
         pcall(UpdateBackpackButtonFreeSlots)
-        if event == "BAG_UPDATE_DELAYED" then
-            if depositingReagents then
-                pcall(depositNextReagent)
-            else
-                pcall(autoFillQuiver)
-                pcall(trimSoulShards)
-            end
+        if depositingReagents then
+            pcall(depositNextReagent)
+        else
+            pcall(autoFillQuiver)
+            pcall(trimSoulShards)
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
         pcall(trimSoulShards)
