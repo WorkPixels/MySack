@@ -1646,8 +1646,11 @@ local function UpdateButton(f, btn, bag, slot, cachedData)
 
     -- Quality-colored border (our own; opacity + thickness configurable).
     local isReagentSlot = C.IsReagentBag and C.IsReagentBag(bag)
+    local isLockedSlot = (not data) and IsSlotLocked(f, bag, slot)
     if btn.msBg then
-        if isReagentSlot then
+        if isLockedSlot then
+            btn.msBg:SetColorTexture(0.35, 0.05, 0.05, 0.70)
+        elseif isReagentSlot then
             btn.msBg:SetColorTexture(0.05, 0.26, 0.20, 0.65)
         else
             btn.msBg:SetColorTexture(0, 0, 0, 0.5)
@@ -1663,6 +1666,8 @@ local function UpdateButton(f, btn, bag, slot, cachedData)
             else
                 r, g, b = 0.85, 0.85, 0.85
             end
+        elseif isLockedSlot then
+            r, g, b = 0.85, 0.18, 0.18
         elseif isReagentSlot then
             r, g, b = 0.20, 0.78, 0.55
         end

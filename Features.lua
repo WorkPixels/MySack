@@ -240,9 +240,11 @@ end
 local function bagsFree()
     local free = 0
     for _, bag in ipairs({ 0, 1, 2, 3, 4 }) do
-        local n = C.NumSlots(bag)
-        for slot = 1, n do
-            if not C.ItemInfo(bag, slot) then free = free + 1 end
+        if not ((C.isSpecialtyBag and C.isSpecialtyBag(bag)) or (C.IsReagentBag and C.IsReagentBag(bag))) then
+            local n = C.NumSlots(bag)
+            for slot = 1, n do
+                if not C.ItemInfo(bag, slot) then free = free + 1 end
+            end
         end
     end
     return free
@@ -252,31 +254,47 @@ end
 local function findDropCandidate()
     local maxQ = NS.db.autoDropWhite and 1 or 0
     local cap = NS.db.autoDropMaxValue or 0
-    local QUEST = (Enum and Enum.ItemClass and Enum.ItemClass.Questitem) or 12
+    local IC = (Enum and Enum.ItemClass) or {}
+    local QUEST = IC.Questitem or 12
+    local DROP_EXCLUDED_CLASSES = {
+        [IC.Consumable or 0]      = true,
+        [IC.Container or 1]       = true,
+        [IC.Gem or 3]             = true,
+        [IC.Reagent or 5]         = true,
+        [IC.Projectile or 6]      = true,
+        [IC.Tradegoods or 7]      = true,
+        [IC.ItemEnhancement or 8] = true,
+        [IC.Recipe or 9]          = true,
+        [IC.Quiver or 11]         = true,
+        [IC.Key or 13]            = true,
+    }
     local best
     for _, bag in ipairs(C.BACKPACK_BAGS) do
-        local n = C.NumSlots(bag)
-        for slot = 1, n do
-            local info = C.ItemInfo(bag, slot)
-            if info and info.itemID and info.quality and info.quality <= maxQ and not info.locked then
-                local name, _, _, _, _, _, subType, _, _, _, sellPrice, classID, subclassID = GetItemInfo(info.link)
-                if not name then
-                    -- Item data not cached yet; request it and skip so we never
-                    -- mis-judge its vendor value as zero this pass.
-                    if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(info.itemID) end
-                else
-                    local isQuest = C.ItemQuestInfo(bag, slot)
-                    local protected = isProtected(info.itemID, classID, subclassID, subType)
-                    -- Only items that actually have a vendor sell value are eligible.
-                    if not isQuest and classID ~= QUEST and not protected and sellPrice and sellPrice > 0 then
-                        local count = info.count or 1
-                        local total = sellPrice * count
-                        -- Rank by per-item vendor price (lowest first); the cap still
-                        -- guards against destroying a whole stack worth a lot.
-                        if cap == 0 or total <= cap then
-                            if not best or sellPrice < best.unit
-                               or (sellPrice == best.unit and total < best.total) then
-                                best = { bag = bag, slot = slot, unit = sellPrice, total = total, link = info.link }
+        if not ((C.isSpecialtyBag and C.isSpecialtyBag(bag)) or (C.IsReagentBag and C.IsReagentBag(bag))) then
+            local n = C.NumSlots(bag)
+            for slot = 1, n do
+                local info = C.ItemInfo(bag, slot)
+                if info and info.itemID and info.itemID ~= 6948 and info.quality and info.quality <= maxQ and not info.locked then
+                    local name, _, _, _, _, _, subType, _, _, _, sellPrice, classID, subclassID = GetItemInfo(info.link)
+                    if not name then
+                        -- Item data not cached yet; request it and skip so we never
+                        -- mis-judge its vendor value as zero this pass.
+                        if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(info.itemID) end
+                    else
+                        local isQuest = C.ItemQuestInfo(bag, slot)
+                        local protected = isProtected(info.itemID, classID, subclassID, subType, name)
+                        local classExcluded = (info.quality >= 1) and classID and DROP_EXCLUDED_CLASSES[classID]
+                        -- Only items that actually have a vendor sell value are eligible.
+                        if not isQuest and classID ~= QUEST and not protected and not classExcluded and sellPrice and sellPrice > 0 then
+                            local count = info.count or 1
+                            local total = sellPrice * count
+                            -- Rank by per-item vendor price (lowest first); the cap still
+                            -- guards against destroying a whole stack worth a lot.
+                            if cap == 0 or total <= cap then
+                                if not best or sellPrice < best.unit
+                                   or (sellPrice == best.unit and total < best.total) then
+                                    best = { bag = bag, slot = slot, unit = sellPrice, total = total, link = info.link }
+                                end
                             end
                         end
                     end
