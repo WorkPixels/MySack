@@ -580,6 +580,10 @@ function NS.InitOptions()
             else
                 print(PREFIX.."usage: /msk opacity <0-100> (e.g. /msk opacity 80, /msk opacity 0 for clear)")
             end
+        elseif cmd == "shards" or cmd == "trimshards" or cmd == "soulshards" then
+            if NS.DeleteExcessSoulShards then
+                NS.DeleteExcessSoulShards(tonumber(arg))
+            end
         elseif cmd == "color" or cmd == "bgcolor" then
             if NS.OpenColorPicker then
                 local c = db.bgColor or { r = 0.05, g = 0.05, b = 0.05 }

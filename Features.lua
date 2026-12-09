@@ -712,17 +712,10 @@ end
 NS.AutoFillQuiver = autoFillQuiver
 
 local SOUL_SHARD_ID = 6265
-local lastShardTrimMsg = 0
+local lastSeenShardCount = 0
+local shardPromptDismissedAt = nil
 
-local function trimSoulShards()
-    local maxShards = NS.db and NS.db.maxSoulShards or 0
-    if maxShards <= 0 then return end
-    if InCombatLockdown() or CursorHasItem() then return end
-    if NS.bankOpen or (_G.BankFrame and _G.BankFrame:IsShown()) then return end
-    if _G.MerchantFrame and _G.MerchantFrame:IsShown() then return end
-    if _G.TradeFrame and _G.TradeFrame:IsShown() then return end
-    if _G.MailFrame and _G.MailFrame:IsShown() then return end
-
+local function collectExcessSoulShards(maxShards)
     local generalShards = {}
     local soulBagShards = {}
 
@@ -743,25 +736,93 @@ local function trimSoulShards()
     end
 
     local total = #generalShards + #soulBagShards
-    if total <= maxShards then return end
-
-    -- Delete from general bags first so dedicated Soul Bags stay filled
-    local target = (#generalShards > 0) and generalShards[#generalShards] or soulBagShards[#soulBagShards]
-    if not target then return end
-
-    C.PickupItem(target.bag, target.slot)
-    if CursorHasItem() then
-        local ok = pcall(DeleteCursorItem)
-        if not ok or CursorHasItem() then
-            ClearCursor()
-            return
+    local targets = {}
+    if total > maxShards then
+        -- Delete from general bags first so dedicated Soul Bags stay filled
+        for i = #generalShards, 1, -1 do
+            table.insert(targets, generalShards[i])
         end
-        local now = GetTime()
-        if (now - lastShardTrimMsg) > 3 then
-            lastShardTrimMsg = now
-            print("|cff66ccffMySack|r trimmed excess Soul Shards (max " .. maxShards .. ").")
+        for i = #soulBagShards, 1, -1 do
+            table.insert(targets, soulBagShards[i])
         end
     end
+    return total, targets
+end
+
+local function deleteExcessSoulShards(limitOverride)
+    local maxShards = tonumber(limitOverride) or (NS.db and NS.db.maxSoulShards) or 0
+    if maxShards <= 0 or CursorHasItem() then return end
+    if NS.bankOpen or (_G.BankFrame and _G.BankFrame:IsShown()) then return end
+    if _G.MerchantFrame and _G.MerchantFrame:IsShown() then return end
+    if _G.TradeFrame and _G.TradeFrame:IsShown() then return end
+    if _G.MailFrame and _G.MailFrame:IsShown() then return end
+
+    local total, targets = collectExcessSoulShards(maxShards)
+    local excess = total - maxShards
+    if excess <= 0 then return end
+
+    local deleted = 0
+    for i = 1, math.min(excess, #targets) do
+        local target = targets[i]
+        C.PickupItem(target.bag, target.slot)
+        if CursorHasItem() then
+            local ok = pcall(DeleteCursorItem)
+            if not ok or CursorHasItem() then
+                ClearCursor()
+                break
+            end
+            deleted = deleted + 1
+        end
+    end
+
+    if deleted > 0 then
+        print("|cff66ccffMySack|r destroyed " .. deleted .. " excess Soul Shard(s) (max " .. maxShards .. ").")
+    end
+end
+NS.DeleteExcessSoulShards = deleteExcessSoulShards
+_G.MySack_TrimShards = deleteExcessSoulShards
+
+-- DeleteCursorItem requires a hardware event, so prompt with a Destroy button like auto-drop.
+StaticPopupDialogs["MYSACK_TRIM_SHARDS"] = {
+    text = "MySack: you have %d Soul Shards (max %d).\n\nDestroy excess Soul Shard(s)?",
+    button1 = "Destroy",
+    button2 = CANCEL,
+    OnAccept = function()
+        shardPromptDismissedAt = nil
+        deleteExcessSoulShards()
+    end,
+    OnCancel = function()
+        shardPromptDismissedAt = lastSeenShardCount
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true, preferredIndex = 3,
+}
+
+local function trimSoulShards(forceReset)
+    if forceReset then
+        shardPromptDismissedAt = nil
+    end
+    local maxShards = NS.db and NS.db.maxSoulShards or 0
+    if maxShards <= 0 then
+        shardPromptDismissedAt = nil
+        return
+    end
+    if NS.db and NS.db.soulShardPrompt == false then return end
+    if InCombatLockdown() or CursorHasItem() then return end
+    if NS.bankOpen or (_G.BankFrame and _G.BankFrame:IsShown()) then return end
+    if _G.MerchantFrame and _G.MerchantFrame:IsShown() then return end
+    if _G.TradeFrame and _G.TradeFrame:IsShown() then return end
+    if _G.MailFrame and _G.MailFrame:IsShown() then return end
+
+    local total = collectExcessSoulShards(maxShards)
+    if total <= maxShards then
+        shardPromptDismissedAt = nil
+        return
+    end
+    if shardPromptDismissedAt and total <= shardPromptDismissedAt then return end
+    if StaticPopup_Visible and StaticPopup_Visible("MYSACK_TRIM_SHARDS") then return end
+
+    lastSeenShardCount = total
+    StaticPopup_Show("MYSACK_TRIM_SHARDS", total, maxShards)
 end
 NS.TrimSoulShards = trimSoulShards
 

@@ -69,6 +69,7 @@ NS.defaults = {
     autoOpenClams    = true,
     autoFillQuiver   = true,
     maxSoulShards    = 0,
+    soulShardPrompt  = true,
     showFreeSlotsOnBackpack = true,
 
     userProtect      = {},

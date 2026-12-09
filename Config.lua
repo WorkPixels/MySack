@@ -424,13 +424,15 @@ local function build()
         function() return NS.db.autoDrop end, function(v) NS.db.autoDrop = v end)
     makeCheck(a, "AutoDropWhite", "Include common (white) items", 6, -330,
         function() return NS.db.autoDropWhite end, function(v) NS.db.autoDropWhite = v end)
+    makeCheck(a, "SoulShardPrompt", "Prompt to destroy excess shards", 280, -330,
+        function() return NS.db.soulShardPrompt ~= false end, function(v) NS.db.soulShardPrompt = v end)
     win.dropCapSlider = makeSlider(a, "DropCap", "Skip items worth over (silver)", 0, 200, 5, 8, -366,
         function(v) NS.db.autoDropMaxValue = v * 100 end, function(v) return v == 0 and "No limit" or v end)
 
     win.soulShardSlider = makeSlider(a, "MaxSoulShards", "Max Soul Shards (Warlock)", 0, 32, 1, 280, -366,
         function(v)
             NS.db.maxSoulShards = v
-            if v > 0 and NS.TrimSoulShards then pcall(NS.TrimSoulShards) end
+            if v > 0 and NS.TrimSoulShards then pcall(NS.TrimSoulShards, true) end
         end,
         function(v) return v == 0 and "Off" or v end)
 
