@@ -252,6 +252,49 @@ local function build()
             if NS.ApplyBackdrops then NS.ApplyBackdrops() end
         end)
 
+    local rcFrame = CreateFrame("Frame", nil, d)
+    rcFrame:SetSize(220, 26)
+    rcFrame:SetPoint("TOPLEFT", 260, -346)
+
+    local rSwatch = CreateFrame("Button", "MySackReagentColorSwatch", rcFrame, "BackdropTemplate")
+    rSwatch:SetSize(22, 22)
+    rSwatch:SetPoint("LEFT", 0, 0)
+    if rSwatch.SetBackdrop then
+        rSwatch:SetBackdrop({
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 10,
+            insets = { left = 2, right = 2, top = 2, bottom = 2 },
+        })
+        rSwatch:SetBackdropBorderColor(0.8, 0.8, 0.8, 1)
+    end
+    local rColorTex = rSwatch:CreateTexture(nil, "BACKGROUND")
+    rColorTex:SetPoint("TOPLEFT", 3, -3)
+    rColorTex:SetPoint("BOTTOMRIGHT", -3, 3)
+    rSwatch.colorTex = rColorTex
+
+    local rSwatchLbl = rcFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    rSwatchLbl:SetPoint("LEFT", rSwatch, "RIGHT", 8, 0)
+    rSwatchLbl:SetText("Reagent Bag Color")
+
+    rSwatch:SetScript("OnClick", function()
+        local cur = NS.db.reagentBagColor or { r = 0.78, g = 0.61, b = 0.40 }
+        NS.OpenColorPicker(cur.r or 0.78, cur.g or 0.61, cur.b or 0.40, function(nr, ng, nb)
+            NS.db.reagentBagColor = { r = nr, g = ng, b = nb }
+            rColorTex:SetColorTexture(nr, ng, nb, 1)
+            if NS.main and NS.main:IsShown() and NS.MySack and NS.MySack.UpdateContents then
+                NS.MySack:UpdateContents(NS.main)
+            end
+        end)
+    end)
+    rSwatch:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Reagent Bag Color")
+        GameTooltip:AddLine("Click to choose the border & fill color for reagent bag slots.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    rSwatch:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    win.reagentColorSwatch = rSwatch
+
     -- ===== TAB: Categories (TBag-like) =====
     local c = newTab("Categories", 2, 122)
     header(c, "Create custom categories, reorder, hide/show (affects layout)", 8, -8, 480)
@@ -605,6 +648,10 @@ function NS.RefreshConfig()
     local c = db.bgColor or { r = 0.05, g = 0.05, b = 0.05 }
     if win.colorSwatch and win.colorSwatch.colorTex then
         win.colorSwatch.colorTex:SetColorTexture(c.r or 0.05, c.g or 0.05, c.b or 0.05, 1)
+    end
+    local rc = db.reagentBagColor or { r = 0.78, g = 0.61, b = 0.40 }
+    if win.reagentColorSwatch and win.reagentColorSwatch.colorTex then
+        win.reagentColorSwatch.colorTex:SetColorTexture(rc.r or 0.78, rc.g or 0.61, rc.b or 0.40, 1)
     end
     set(win.sellQualSlider, "Auto-sell up to", db.autoSellQuality)
     set(win.sellIlvlSlider, "Max item level", db.autoSellMaxIlvl)

@@ -39,6 +39,7 @@ NS.defaults = {
     bgOpacity       = 0.90,
     bankBgOpacity   = 0.90,
     bgColor         = { r = 0.05, g = 0.05, b = 0.05 },
+    reagentBagColor = { r = 0.78, g = 0.61, b = 0.40 },
     solidBg         = true,
     borderOpacity   = 1.0,
     borderThickness = 2,
@@ -1648,11 +1649,13 @@ local function UpdateButton(f, btn, bag, slot, cachedData)
     -- Quality-colored border (our own; opacity + thickness configurable).
     local isReagentSlot = C.IsReagentBag and C.IsReagentBag(bag)
     local isLockedSlot = (not data) and IsSlotLocked(f, bag, slot)
+    local rc = isReagentSlot and (S().reagentBagColor or { r = 0.78, g = 0.61, b = 0.40 })
+    local rr, rg, rb = rc and (rc.r or 0.78) or 0.78, rc and (rc.g or 0.61) or 0.61, rc and (rc.b or 0.40) or 0.40
     if btn.msBg then
         if isLockedSlot then
             btn.msBg:SetColorTexture(0.35, 0.05, 0.05, 0.70)
         elseif isReagentSlot then
-            btn.msBg:SetColorTexture(0.05, 0.26, 0.20, 0.65)
+            btn.msBg:SetColorTexture(rr * 0.30, rg * 0.30, rb * 0.30, 0.65)
         else
             btn.msBg:SetColorTexture(0, 0, 0, 0.5)
         end
@@ -1660,7 +1663,9 @@ local function UpdateButton(f, btn, bag, slot, cachedData)
     end
     if btn.msEdges then
         local r, g, b = 0.5, 0.5, 0.5
-        if data then
+        if isReagentSlot then
+            r, g, b = rr, rg, rb
+        elseif data then
             local q = data.quality
             if q and _G.ITEM_QUALITY_COLORS and _G.ITEM_QUALITY_COLORS[q] then
                 r, g, b = _G.ITEM_QUALITY_COLORS[q].r, _G.ITEM_QUALITY_COLORS[q].g, _G.ITEM_QUALITY_COLORS[q].b
@@ -1669,8 +1674,6 @@ local function UpdateButton(f, btn, bag, slot, cachedData)
             end
         elseif isLockedSlot then
             r, g, b = 0.85, 0.18, 0.18
-        elseif isReagentSlot then
-            r, g, b = 0.20, 0.78, 0.55
         end
         local set = S()
         local a = set.borderOpacity or 1
