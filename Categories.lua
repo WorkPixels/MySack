@@ -268,7 +268,7 @@ end
 
 -- Ordered, de-duplicated category list honouring user order + customs + hidden.
 -- Pass full settings table (NS.db) or nil for defaults.
-function Cat.BuildOrder(settings)
+function Cat.BuildOrder(settings, includeHidden)
     local seen, out = {}, {}
     local userOrder = settings and settings.categoryOrder
     local hidden = (settings and settings.hiddenCategories) or {}
@@ -277,27 +277,27 @@ function Cat.BuildOrder(settings)
 
     if userOrder then
         for _, key in ipairs(userOrder) do
-            if key ~= "EMPTY" and not hidden[key] and not seen[key] and names[key] then
+            if key ~= "EMPTY" and (includeHidden or not hidden[key]) and not seen[key] and names[key] then
                 seen[key] = true
                 out[#out + 1] = key
             end
         end
     end
     for _, key in ipairs(Cat.ORDER) do
-        if key ~= "EMPTY" and not hidden[key] and not seen[key] then
+        if key ~= "EMPTY" and (includeHidden or not hidden[key]) and not seen[key] then
             seen[key] = true
             out[#out + 1] = key
         end
     end
     -- append any stray custom categories
     for key in pairs(customs) do
-        if key ~= "EMPTY" and not hidden[key] and not seen[key] then
+        if key ~= "EMPTY" and (includeHidden or not hidden[key]) and not seen[key] then
             seen[key] = true
             out[#out + 1] = key
         end
     end
     -- EMPTY is ALWAYS the final category!
-    if not hidden["EMPTY"] then
+    if includeHidden or not hidden["EMPTY"] then
         out[#out + 1] = "EMPTY"
     end
     return out

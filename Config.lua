@@ -317,15 +317,15 @@ local function build()
             
             -- Auto-scroll to show the new category
             local list = {}
-            local order = (NS.Cat and NS.Cat.BuildOrder and NS.Cat.BuildOrder(NS.db)) or {}
+            local order = (NS.Cat and NS.Cat.BuildOrder and NS.Cat.BuildOrder(NS.db, true)) or {}
             for _, k in ipairs(order) do
                 if k ~= "EMPTY" then table.insert(list, k) end
             end
             win.catOffset = math.max(0, #list - CAT_ROWS)
             
             NS.RefreshCategoriesList()
-            if NS.main then NS.MySack:Render(NS.main) end
-            if NS.bank and NS.bank:IsShown() then NS.MySack:Render(NS.bank) end
+            if NS.main then NS.main.needsResort = true; NS.MySack:Render(NS.main) end
+            if NS.bank then NS.bank.needsResort = true; if NS.bank:IsShown() then NS.MySack:Render(NS.bank) end end
             pcall(NS.RefreshConfig)
         end
     end)
@@ -358,8 +358,8 @@ local function build()
             end
         end)
         ruleBox:SetScript("OnEditFocusLost", function(self)
-            if NS.main then NS.MySack:Render(NS.main) end
-            if NS.bank and NS.bank:IsShown() then NS.MySack:Render(NS.bank) end
+            if NS.main then NS.main.needsResort = true; NS.MySack:Render(NS.main) end
+            if NS.bank then NS.bank.needsResort = true; if NS.bank:IsShown() then NS.MySack:Render(NS.bank) end end
         end)
         ruleBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
         ruleBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
@@ -367,11 +367,11 @@ local function build()
 
         local btnUp = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
         btnUp:SetSize(22, 16); btnUp:SetPoint("LEFT", ruleBox, "RIGHT", 8, 0); btnUp:SetText("^")
-        btnUp:SetScript("OnClick", function() if row.key then NS.MoveCategory(row.key, -1); NS.RefreshCategoriesList(); pcall(NS.RefreshConfig); if NS.main then NS.MySack:Render(NS.main) end if NS.bank and NS.bank:IsShown() then NS.MySack:Render(NS.bank) end end end)
+        btnUp:SetScript("OnClick", function() if row.key then NS.MoveCategory(row.key, -1); NS.RefreshCategoriesList(); pcall(NS.RefreshConfig); if NS.main then NS.main.needsResort = true; NS.MySack:Render(NS.main) end if NS.bank then NS.bank.needsResort = true; if NS.bank:IsShown() then NS.MySack:Render(NS.bank) end end end end)
 
         local btnDown = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
         btnDown:SetSize(22, 16); btnDown:SetPoint("LEFT", btnUp, "RIGHT", 2, 0); btnDown:SetText("v")
-        btnDown:SetScript("OnClick", function() if row.key then NS.MoveCategory(row.key, 1); NS.RefreshCategoriesList(); pcall(NS.RefreshConfig); if NS.main then NS.MySack:Render(NS.main) end if NS.bank and NS.bank:IsShown() then NS.MySack:Render(NS.bank) end end end)
+        btnDown:SetScript("OnClick", function() if row.key then NS.MoveCategory(row.key, 1); NS.RefreshCategoriesList(); pcall(NS.RefreshConfig); if NS.main then NS.main.needsResort = true; NS.MySack:Render(NS.main) end if NS.bank then NS.bank.needsResort = true; if NS.bank:IsShown() then NS.MySack:Render(NS.bank) end end end end)
 
         local btnHide = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
         btnHide:SetSize(40, 16); btnHide:SetPoint("LEFT", btnDown, "RIGHT", 4, 0)
@@ -380,8 +380,8 @@ local function build()
                 NS.ToggleCategoryHidden(row.key)
                 NS.RefreshCategoriesList()
                 pcall(NS.RefreshConfig)
-                if NS.main then NS.MySack:Render(NS.main) end
-                if NS.bank and NS.bank:IsShown() then NS.MySack:Render(NS.bank) end
+                if NS.main then NS.main.needsResort = true; NS.MySack:Render(NS.main) end
+                if NS.bank then NS.bank.needsResort = true; if NS.bank:IsShown() then NS.MySack:Render(NS.bank) end end
             end
         end)
 
@@ -392,8 +392,8 @@ local function build()
                 NS.DeleteCustomCategory(row.key)
                 NS.RefreshCategoriesList()
                 pcall(NS.RefreshConfig)
-                if NS.main then NS.MySack:Render(NS.main) end
-                if NS.bank and NS.bank:IsShown() then NS.MySack:Render(NS.bank) end
+                if NS.main then NS.main.needsResort = true; NS.MySack:Render(NS.main) end
+                if NS.bank then NS.bank.needsResort = true; if NS.bank:IsShown() then NS.MySack:Render(NS.bank) end end
             end
         end)
 
@@ -585,7 +585,7 @@ end
 function NS.RefreshCategoriesList()
     if not win or not win.catRows then return end
     local settings = NS.db or {}
-    local order = (NS.Cat and NS.Cat.BuildOrder and NS.Cat.BuildOrder(settings)) or {}
+    local order = (NS.Cat and NS.Cat.BuildOrder and NS.Cat.BuildOrder(settings, true)) or {}
     local hidden = settings.hiddenCategories or {}
     local customs = settings.customCategories or {}
     local names = (NS.Cat and NS.Cat.GetAllNames and NS.Cat.GetAllNames(settings)) or {}

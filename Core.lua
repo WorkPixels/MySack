@@ -582,8 +582,17 @@ local function consolidateStacks(isBank)
 
     for itemID, list in pairs(partials) do
         if #list > 1 then
-            -- Merge smaller stacks first to maximize freed slots
-            table.sort(list, function(a, b) return a.count < b.count end)
+            -- Merge smaller stacks first, and pull reagents into the reagent bag rather than out of it
+            table.sort(list, function(a, b)
+                if not isBank and C.IsReagentBag then
+                    local aReag = C.IsReagentBag(a.bag) and true or false
+                    local bReag = C.IsReagentBag(b.bag) and true or false
+                    if aReag ~= bReag then
+                        return not aReag
+                    end
+                end
+                return a.count < b.count
+            end)
             local src = list[1]
             local dest = list[2]
 
@@ -608,7 +617,16 @@ local function runSortSequence(isBank)
     local merged = consolidateStacks(isBank)
     if merged then
         if isBank then sortingBank = true else sorting = true end
-    else
+        return
+    end
+    if not isBank and NS.MoveReagentToBag then
+        local ok, moved = pcall(NS.MoveReagentToBag)
+        if ok and moved then
+            sorting = true
+            return
+        end
+    end
+    do
         if isBank then
             sortingBank = false
             if C.SortBankBags then C.SortBankBags() end
@@ -2327,11 +2345,15 @@ MySack:SetScript("OnEvent", function(self, event, ...)
             if NS.bank and NS.bank:IsShown() then
                 NS.bank:Hide()
             end
-            if NS.AutoFillQuiver then
+            if NS.AutoFillQuiver or NS.AutoFillReagentBag then
                 if C_Timer and C_Timer.After then
-                    C_Timer.After(0.1, function() pcall(NS.AutoFillQuiver) end)
+                    C_Timer.After(0.1, function()
+                        if NS.AutoFillQuiver then pcall(NS.AutoFillQuiver) end
+                        if NS.AutoFillReagentBag then pcall(NS.AutoFillReagentBag) end
+                    end)
                 else
-                    pcall(NS.AutoFillQuiver)
+                    if NS.AutoFillQuiver then pcall(NS.AutoFillQuiver) end
+                    if NS.AutoFillReagentBag then pcall(NS.AutoFillReagentBag) end
                 end
             end
         end)

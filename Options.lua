@@ -258,7 +258,13 @@ function NS.AddCustomCategory(name)
 end
 
 function NS.MoveCategory(key, dir)
-    local order = NS.db.categoryOrder or {}
+    if not key or key == "EMPTY" then return false end
+    local full = (NS.Cat and NS.Cat.BuildOrder and NS.Cat.BuildOrder(NS.db, true)) or (NS.db.categoryOrder or {})
+    local order = {}
+    for _, k in ipairs(full) do
+        if k ~= "EMPTY" then table.insert(order, k) end
+    end
+    NS.db.categoryOrder = order
     for i, k in ipairs(order) do
         if k == key then
             local ni = i + (dir or 0)

@@ -711,6 +711,89 @@ local function autoFillQuiver()
 end
 NS.AutoFillQuiver = autoFillQuiver
 
+local nonReagentItemCache = {}
+
+local function moveOneReagentToBag(allowWhileOpen)
+    if InCombatLockdown() or CursorHasItem() then return false end
+    if not allowWhileOpen then
+        if NS.main and NS.main:IsShown() then return false end
+        if _G.ContainerFrame1 and _G.ContainerFrame1:IsShown() then return false end
+    end
+    if NS.bankOpen or (_G.BankFrame and _G.BankFrame:IsShown()) then return false end
+    if _G.MerchantFrame and _G.MerchantFrame:IsShown() then return false end
+    if _G.TradeFrame and _G.TradeFrame:IsShown() then return false end
+    if _G.MailFrame and _G.MailFrame:IsShown() then return false end
+
+    local reagentBag
+    for _, bag in ipairs(C.BACKPACK_BAGS or {}) do
+        if C.IsReagentBag and C.IsReagentBag(bag) and (C.NumSlots(bag) or 0) > 0 then
+            reagentBag = bag
+            break
+        end
+    end
+    if not reagentBag then return false end
+
+    local partialByItemID = {}
+    local emptySlot
+    local rn = C.NumSlots(reagentBag) or 0
+    for slot = 1, rn do
+        local info = C.ItemInfo(reagentBag, slot)
+        if not info then
+            if not emptySlot then
+                emptySlot = { bag = reagentBag, slot = slot }
+            end
+        elseif info.itemID and info.link and not info.locked then
+            local _, _, _, _, _, _, _, maxStack = GetItemInfo(info.link)
+            if maxStack and (info.count or 1) < maxStack and not partialByItemID[info.itemID] then
+                partialByItemID[info.itemID] = { bag = reagentBag, slot = slot }
+            end
+        end
+    end
+
+    if not emptySlot and not next(partialByItemID) then return false end
+
+    for _, bag in ipairs(C.BACKPACK_BAGS or {}) do
+        if not (C.isSpecialtyBag and C.isSpecialtyBag(bag)) and not (C.IsReagentBag and C.IsReagentBag(bag)) then
+            local n = C.NumSlots(bag) or 0
+            for slot = 1, n do
+                local info = C.ItemInfo(bag, slot)
+                if info and info.itemID and info.link and not info.locked and not nonReagentItemCache[info.itemID] then
+                    local _, _, _, _, _, _, _, _, _, _, _, classID, _, _, _, _, isCraftingReagent = GetItemInfo(info.link)
+                    local cat = NS.Cat and NS.Cat.Classify and NS.Cat.Classify(info, NS.db and NS.db.overrides, NS.db)
+                    local isReagent = (cat == "TRADE") or (isCraftingReagent == true) or (classID == 7) or (classID == 5)
+                    if isReagent then
+                        local dest = partialByItemID[info.itemID] or emptySlot
+                        if dest then
+                            local usedEmpty = (dest == emptySlot)
+                            C.PickupItem(bag, slot)
+                            if CursorHasItem() then
+                                C.PickupItem(dest.bag, dest.slot)
+                                if CursorHasItem() then
+                                    -- Put back if rejected or partial stack overflowed
+                                    C.PickupItem(bag, slot)
+                                    ClearCursor()
+                                    if usedEmpty then
+                                        nonReagentItemCache[info.itemID] = true
+                                    else
+                                        return true
+                                    end
+                                else
+                                    ClearCursor()
+                                    return true
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+NS.AutoFillReagentBag = function() return moveOneReagentToBag(false) end
+NS.MoveReagentToBag = function() return moveOneReagentToBag(true) end
+
 local SOUL_SHARD_ID = 6265
 local lastSeenShardCount = 0
 local shardPromptDismissedAt = nil
@@ -1101,6 +1184,7 @@ f:SetScript("OnEvent", function(_, event, arg1)
             pcall(depositNextReagent)
         else
             pcall(autoFillQuiver)
+            if NS.AutoFillReagentBag then pcall(NS.AutoFillReagentBag) end
             pcall(trimSoulShards)
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
