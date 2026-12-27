@@ -653,15 +653,23 @@ local function autoFillQuiver()
     if _G.TradeFrame and _G.TradeFrame:IsShown() then return end
     if _G.MailFrame and _G.MailFrame:IsShown() then return end
 
-    -- 1. Find all equipped quivers/ammo pouches
+    -- 1. Find all equipped quivers/ammo pouches/soul bags (including reagent slot if a specialty bag is equipped there)
     local quivers = {}
-    for _, bag in ipairs({ 1, 2, 3, 4 }) do
-        if C.isSpecialtyBag(bag) then
-            local slot = C.bagInvSlot(bag)
-            local link = slot and GetInventoryItemLink("player", slot)
-            local family = link and (C.GetItemFamily and C.GetItemFamily(link) or (GetItemFamily and GetItemFamily(link)))
-            if family and family > 0 then
-                table.insert(quivers, { bag = bag, family = family })
+    local band = bit and bit.band or function(a, b) return a == b and a or 0 end
+    for _, bag in ipairs(C.BACKPACK_BAGS or { 1, 2, 3, 4 }) do
+        if bag ~= 0 then
+            local isReagSlot = C.IsReagentBag and C.IsReagentBag(bag)
+            if C.isSpecialtyBag(bag) or isReagSlot then
+                local slot = C.bagInvSlot(bag)
+                local link = slot and GetInventoryItemLink("player", slot)
+                local family = link and (C.GetItemFamily and C.GetItemFamily(link) or (GetItemFamily and GetItemFamily(link)))
+                if not family or family == 0 then
+                    local _, fam = C.NumFreeSlots(bag)
+                    family = fam or 0
+                end
+                if family and family > 0 and (not isReagSlot or band(family, 7) > 0) then
+                    table.insert(quivers, { bag = bag, family = family })
+                end
             end
         end
     end
@@ -733,6 +741,18 @@ local function moveOneReagentToBag(allowWhileOpen)
     end
     if not reagentBag then return false end
 
+    local band = bit and bit.band or function(a, b) return a == b and a or 0 end
+    local _, bagFamily = C.NumFreeSlots(reagentBag)
+    if not bagFamily or bagFamily == 0 then
+        local invSlot = C.bagInvSlot and C.bagInvSlot(reagentBag)
+        local bagLink = invSlot and GetInventoryItemLink("player", invSlot)
+        bagFamily = (bagLink and GetItemFamily(bagLink)) or 0
+    end
+    -- Never move Trade Goods / crafting reagents into a Quiver (1), Ammo Pouch (2), or Soul Bag (4)
+    if bagFamily > 0 and band(bagFamily, 7) > 0 then
+        return false
+    end
+
     local partialByItemID = {}
     local emptySlot
     local rn = C.NumSlots(reagentBag) or 0
@@ -761,6 +781,12 @@ local function moveOneReagentToBag(allowWhileOpen)
                     local _, _, _, _, _, _, _, _, _, _, _, classID, _, _, _, _, isCraftingReagent = GetItemInfo(info.link)
                     local cat = NS.Cat and NS.Cat.Classify and NS.Cat.Classify(info, NS.db and NS.db.overrides, NS.db)
                     local isReagent = (cat == "TRADE") or (isCraftingReagent == true) or (classID == 7) or (classID == 5)
+                    if isReagent and bagFamily > 0 and bagFamily < 2048 then
+                        local itemFamily = GetItemFamily(info.link) or 0
+                        if itemFamily == 0 or band(itemFamily, bagFamily) == 0 then
+                            isReagent = false
+                        end
+                    end
                     if isReagent then
                         local dest = partialByItemID[info.itemID] or emptySlot
                         if dest then
